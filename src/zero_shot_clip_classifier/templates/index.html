@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Zero-Shot CLIP Classifier</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="page">
+
+    <header>
+        <div>
+            <h1>Zero-Shot CLIP <span>Classifier</span></h1>
+            <p class="subtitle">Find screenshots, receipts, documents &amp; slides in your photos with OpenAI CLIP. Runs 100% on your PC.</p>
+        </div>
+        <div class="device" id="deviceBadge">model not loaded</div>
+    </header>
+
+    <!-- Folder input -->
+    <div class="panel scan-bar">
+        <input type="text" id="folder" list="recentFolders" placeholder="Paste a folder path, e.g. C:\Users\you\Pictures">
+        <datalist id="recentFolders"></datalist>
+        <button class="btn primary" id="scanBtn" onclick="startScan()">Scan</button>
+        <button class="btn" id="stopBtn" onclick="stopScan()" style="display:none">Stop</button>
+    </div>
+    <p class="error" id="error"></p>
+
+    <!-- What to find / what to keep -->
+    <div class="panel labels-panel">
+        <div class="label-group">
+            <div class="label-title">
+                <b>Find these</b>
+                <span>click a badge to turn it on / off</span>
+            </div>
+            <div class="badges" id="findBadges"></div>
+            <input type="text" class="add-input" id="findInput" placeholder="+ add something to find, e.g. bank statement">
+        </div>
+        <div class="label-group">
+            <div class="label-title">
+                <b>Never touch</b>
+                <span>if an image looks most like one of these, it's kept</span>
+            </div>
+            <div class="badges" id="keepBadges"></div>
+            <input type="text" class="add-input" id="keepInput" placeholder="+ add something to keep, e.g. my cat">
+        </div>
+        <button class="btn small" onclick="resetLabels()">Reset to defaults</button>
+    </div>
+
+    <!-- Progress + performance -->
+    <div class="panel" id="progressPanel" style="display:none">
+        <div class="progress-top">
+            <span id="statusText">Starting...</span>
+            <span id="percentText">0%</span>
+        </div>
+        <div class="progress"><div class="progress-fill" id="progressFill"></div></div>
+        <div class="current" id="currentText"></div>
+
+        <div class="stats">
+            <div class="stat"><div class="stat-value" id="sDone">0</div><div class="stat-label">images scanned</div></div>
+            <div class="stat"><div class="stat-value" id="sSpeed">0</div><div class="stat-label">images / second</div></div>
+            <div class="stat"><div class="stat-value" id="sMs">-</div><div class="stat-label">ms per image</div></div>
+            <div class="stat"><div class="stat-value" id="sTime">0s</div><div class="stat-label" id="sTimeLabel">elapsed</div></div>
+            <div class="stat"><div class="stat-value accent" id="sJunk">0</div><div class="stat-label">junk images found</div></div>
+            <div class="stat"><div class="stat-value accent" id="sSize">0 MB</div><div class="stat-label">space you can free</div></div>
+        </div>
+
+        <div class="perf">
+            <div class="perf-block">
+                <div class="perf-title">Speed over time (images/sec)</div>
+                <svg id="spark" viewBox="0 0 300 60" preserveAspectRatio="none"><polyline id="sparkLine" points=""></polyline></svg>
+            </div>
+            <div class="perf-block">
+                <div class="perf-title">Where the time goes</div>
+                <div class="split"><div class="split-load" id="splitLoad"></div><div class="split-clip" id="splitClip"></div></div>
+                <div class="legend">
+                    <span><i class="dot load"></i>Reading images <b id="loadPct">-</b></span>
+                    <span><i class="dot clip"></i>CLIP model <b id="clipPct">-</b></span>
+                </div>
+                <div class="perf-note" id="modelInfo"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Results -->
+    <div id="resultsArea" style="display:none">
+        <div class="toolbar panel">
+            <div class="toolbar-row">
+                <label class="slider">
+                    Strictness <b id="thresholdText">0.60</b>
+                    <input type="range" id="threshold" min="0.3" max="0.95" step="0.05" value="0.6" oninput="renderAll()">
+                </label>
+                <select id="sortBy" onchange="renderAll()">
+                    <option value="score">Most junk first</option>
+                    <option value="size">Biggest files first</option>
+                    <option value="name">Name</option>
+                </select>
+                <button class="btn small" onclick="setAll(true)">Select all</button>
+                <button class="btn small" onclick="setAll(false)">Select none</button>
+                <div class="spacer"></div>
+                <button class="btn danger" id="deleteBtn" onclick="deleteSelected()">Delete selected</button>
+            </div>
+            <div class="chips" id="chips"></div>
+        </div>
+
+        <p class="hint">Click an image to view it big. Use <kbd>&larr;</kbd> <kbd>&rarr;</kbd> to move and <kbd>Space</kbd> to keep / delete.</p>
+        <div class="grid" id="grid"></div>
+        <p class="empty" id="emptyText" style="display:none">Nothing found at this strictness. Try moving the slider left.</p>
+    </div>
+
+    <details class="panel how">
+        <summary>How does this work?</summary>
+        <p><b>CLIP</b> (Contrastive Language-Image Pre-training, OpenAI 2021) learned from 400 million image + caption pairs
+            to put images and text into the same "vector space". A photo of a dog and the words "a photo of a dog" end up close together.</p>
+        <p>So we don't need to train anything (this is called <b>zero-shot classification</b>):</p>
+        <ol>
+            <li>Turn each label like <i>"a receipt"</i> or <i>"a selfie"</i> into a vector once.</li>
+            <li>Turn each image into a vector.</li>
+            <li>Measure cosine similarity between the image and every label, then softmax into probabilities.</li>
+            <li>Add up the probabilities of all junk labels &rarr; that's the <b>junk score</b>. If it's above the strictness, the image is shown here.</li>
+            <li>Safety rule: if the single best match is a <b>Never touch</b> label (like <i>"a family photo"</i>), the image is never shown, whatever the score.</li>
+        </ol>
+        <p>Images are processed in batches of 32, read with 8 threads, and text vectors are cached, so the model only does work on images.</p>
+    </details>
+</div>
+
+<!-- Big image viewer -->
+<div class="lightbox" id="lightbox" onclick="if (event.target === this) closeViewer()">
+    <button class="lb-close" onclick="closeViewer()">&times;</button>
+    <button class="lb-nav left" onclick="moveViewer(-1)">&#8249;</button>
+    <img id="lbImg">
+    <button class="lb-nav right" onclick="moveViewer(1)">&#8250;</button>
+    <div class="lb-info">
+        <div><b id="lbLabel"></b> &middot; junk score <b id="lbScore"></b> &middot; <span id="lbSize"></span></div>
+        <div class="lb-path" id="lbPath"></div>
+        <div class="lb-actions">
+            <button class="btn" id="lbToggle" onclick="toggleCurrent()"></button>
+            <button class="btn" onclick="reveal(viewerList[viewerIndex].path)">Show in Explorer</button>
+        </div>
+    </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
