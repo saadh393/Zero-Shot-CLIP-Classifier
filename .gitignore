@@ -11,3 +11,5 @@ wheels/
 
 # Raw screenshots (cropped copies live in docs/images)
 screenshorts/
+config.bat
+node_modules
