@@ -1,0 +1,32 @@
+[project]
+name = "zero-shot-clip-classifier"
+version = "0.1.0"
+description = "Find screenshots, receipts and scanned documents hiding in your photo folders using OpenAI CLIP"
+readme = "README.md"
+authors = [
+    { name = "Saad Hasan", email = "saadh393@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "flask>=3.1",
+    "pillow>=11",
+    "send2trash>=1.8",
+    "torch>=2.6",
+    "transformers>=4.50",
+]
+
+[project.scripts]
+zero-shot-clip-classifier = "zero_shot_clip_classifier:main"
+
+[build-system]
+requires = ["uv_build>=0.12.19,<0.13.0"]
+build-backend = "uv_build"
+
+# Pull the CUDA build of torch on Windows/Linux. Macs get the normal PyPI build.
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu126", marker = "sys_platform != 'darwin'" }]
